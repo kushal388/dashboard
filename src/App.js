@@ -202,6 +202,22 @@ function buildUrl(base, params) {
   return qs ? `${base}?${qs}` : base;
 }
 
+function SkeletonRows({ rows = 5 }) {
+  return (
+    <tbody>
+      {Array.from({ length: rows }).map((_, i) => (
+        <tr key={i} className="skeleton-row">
+          {COLUMNS.map((c) => (
+            <td key={c.key}>
+              <span className="skeleton-bar" />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  );
+}
+
 function DashboardTwo() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
@@ -209,24 +225,30 @@ function DashboardTwo() {
   const [error, setError] = useState(null);
   const [requestType, setRequestType] = useState(null); // 'plain' | 'params'
   const [lastUrl, setLastUrl] = useState('');
+  const [lastQuery, setLastQuery] = useState('');
 
   function callApi(type) {
     let url;
+    let usedQuery = '';
     if (type === 'plain') {
       url = buildUrl(API_URL, {}); // GET /users  — no params
     } else {
       const name = query.trim();
       if (!name) {
         setError('Please enter a name first');
+        setRequestType(null);
         return;
       }
+      usedQuery = name;
       url = buildUrl(API_URL, { name }); // GET /users?name=...
     }
 
     setLastUrl(url);
+    setLastQuery(usedQuery);
     setRequestType(type);
     setLoading(true);
     setError(null);
+    setResults([]);
 
     fetch(url)
       .then((res) => {
@@ -243,12 +265,18 @@ function DashboardTwo() {
       });
   }
 
+  function retryLast() {
+    if (!requestType) return;
+    callApi(requestType);
+  }
+
   function clearAll() {
     setQuery('');
     setResults([]);
     setError(null);
     setRequestType(null);
     setLastUrl('');
+    setLastQuery('');
   }
 
   return (
@@ -328,17 +356,64 @@ function DashboardTwo() {
         </div>
       )}
 
-      {loading && <div className="state-msg">Calling API…</div>}
-      {error && <div className="state-msg error">Error: {error}</div>}
+      {loading && (
+        <>
+          <p className="result-summary loading-summary">
+            <span className="dot-pulse" /> Calling{' '}
+            <code>{lastUrl}</code> …
+          </p>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  {COLUMNS.map((c) => (
+                    <th key={c.key}>
+                      <span className="th-label">{c.label}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <SkeletonRows rows={5} />
+            </table>
+          </div>
+        </>
+      )}
 
-      {!loading && !error && requestType && (
+      {error && !loading && (
+        <div className="state-card error-card">
+          <div className="state-icon error-icon" aria-hidden="true">!</div>
+          <h3>Something went wrong</h3>
+          <p className="state-detail">{error}</p>
+          {lastUrl && (
+            <p className="state-subdetail">
+              while calling <code>{lastUrl}</code>
+            </p>
+          )}
+          <div className="state-actions">
+            {requestType && (
+              <button
+                className="primary-btn"
+                type="button"
+                onClick={retryLast}
+              >
+                Try again
+              </button>
+            )}
+            <button className="clear-btn" type="button" onClick={clearAll}>
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!loading && !error && requestType && results.length > 0 && (
         <>
           <p className="result-summary">
             Server returned <strong>{results.length}</strong> record
             {results.length === 1 ? '' : 's'}{' '}
             {requestType === 'plain'
               ? '(no filter applied — backend sent everything)'
-              : `(backend filtered by name="${query}")`}
+              : `(backend filtered by name="${lastQuery}")`}
           </p>
           <div className="table-wrap">
             <table className="data-table">
@@ -352,31 +427,61 @@ function DashboardTwo() {
                 </tr>
               </thead>
               <tbody>
-                {results.length === 0 ? (
-                  <tr>
-                    <td className="empty" colSpan={COLUMNS.length}>
-                      No records returned
-                    </td>
+                {results.map((u) => (
+                  <tr key={u.id}>
+                    {COLUMNS.map((c) => (
+                      <td key={c.key}>{u[c.key]}</td>
+                    ))}
                   </tr>
-                ) : (
-                  results.map((u) => (
-                    <tr key={u.id}>
-                      {COLUMNS.map((c) => (
-                        <td key={c.key}>{u[c.key]}</td>
-                      ))}
-                    </tr>
-                  ))
-                )}
+                ))}
               </tbody>
             </table>
           </div>
         </>
       )}
 
+      {!loading && !error && requestType && results.length === 0 && (
+        <div className="state-card empty-card">
+          <div className="state-icon empty-icon" aria-hidden="true">∅</div>
+          <h3>No results found</h3>
+          {requestType === 'params' ? (
+            <>
+              <p className="state-detail">
+                The backend returned 0 records for{' '}
+                <code>name="{lastQuery}"</code>.
+              </p>
+              <p className="state-subdetail">
+                JSONPlaceholder does <strong>exact</strong> matching — try a
+                full name like <em>Leanne Graham</em> or <em>Ervin Howell</em>.
+              </p>
+            </>
+          ) : (
+            <p className="state-detail">
+              The endpoint returned an empty list.
+            </p>
+          )}
+          <div className="state-actions">
+            <button className="primary-btn" type="button" onClick={retryLast}>
+              Retry
+            </button>
+            <button className="clear-btn" type="button" onClick={clearAll}>
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
+
       {!requestType && !loading && !error && (
-        <div className="state-msg">
-          Click a button above to make an API call. Notice how the URL trace and
-          result count differ between the two request types.
+        <div className="state-card hint-card">
+          <div className="state-icon hint-icon" aria-hidden="true">→</div>
+          <h3>Ready when you are</h3>
+          <p className="state-detail">
+            Pick one of the request types above to call the API.
+          </p>
+          <p className="state-subdetail">
+            Watch the URL trace and the result count change between a plain GET
+            and a GET with query params.
+          </p>
         </div>
       )}
     </>
